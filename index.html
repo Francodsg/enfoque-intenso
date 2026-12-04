@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>enfoque intenso</title>
+  <meta name="description" content="Una sola tarea, enfoque total: temporizador de trabajo profundo, registro de distracciones, ritual y rachas.">
+  <meta name="theme-color" content="#f6f7f9" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <script>
+    // Aplica el tema guardado antes de pintar (evita parpadeo).
+    (function () {
+      try {
+        var s = JSON.parse(localStorage.getItem('ei.settings') || '{}');
+        if (s.theme === 'light' || s.theme === 'dark') document.documentElement.setAttribute('data-theme', s.theme);
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="css/styles.css">
+  <script defer src="js/content.js"></script>
+  <script defer src="js/storage.js"></script>
+  <script defer src="js/timer.js"></script>
+  <script defer src="js/stats.js"></script>
+  <script defer src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Saltar al contenido</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="favicon.svg" alt="" width="28" height="28">
+      <div>
+        <h1>enfoque intenso</h1>
+        <p class="greeting" id="greeting">Una sola tarea. Enfoque total.</p>
+      </div>
+    </div>
+    <nav class="tabs" aria-label="Secciones">
+      <button class="tab" data-view="focus" aria-current="page"><span class="ico" aria-hidden="true">◎</span><span>Enfocar</span></button>
+      <button class="tab" data-view="ritual"><span class="ico" aria-hidden="true">☑</span><span>Ritual</span></button>
+      <button class="tab" data-view="history"><span class="ico" aria-hidden="true">▦</span><span>Historial</span></button>
+      <button class="tab" data-view="tips"><span class="ico" aria-hidden="true">✦</span><span>Consejos</span></button>
+      <button class="tab" data-view="settings"><span class="ico" aria-hidden="true">⚙</span><span>Ajustes</span></button>
+    </nav>
+  </header>
+
+  <div id="storage-warning" class="banner" hidden>
+    Tu navegador no permite guardar datos (modo privado o almacenamiento lleno). La app funciona, pero el historial se perderá al cerrar.
+  </div>
+
+  <main id="main">
+    <!-- ===================== ENFOCAR ===================== -->
+    <section id="view-focus" class="view" aria-labelledby="h-focus">
+      <h2 id="h-focus" class="sr-only">Enfocar</h2>
+
+      <!-- Preparación de la sesión -->
+      <div id="setup">
+        <p id="yesterday-note" class="note" hidden></p>
+
+        <form id="setup-form" class="card" novalidate>
+          <div class="field">
+            <label for="task-input">Tarea u objetivo grande</label>
+            <input id="task-input" name="task" list="task-list" autocomplete="off" maxlength="120"
+                   placeholder="Ej.: Escribir el capítulo 2 de la tesis" required>
+            <datalist id="task-list"></datalist>
+          </div>
+
+          <p id="next-step-hint" class="hint-box" hidden></p>
+
+          <div class="field">
+            <label for="goal-input">Objetivo de esta sesión <span class="req">(obligatorio)</span></label>
+            <textarea id="goal-input" name="goal" rows="2" maxlength="240"
+                      placeholder="Al terminar habré… (concreto y verificable)" required
+                      aria-describedby="goal-help goal-error"></textarea>
+            <p id="goal-help" class="help">Un buen objetivo se puede marcar como hecho: «redactar 500 palabras de la introducción», no «avanzar con la tesis».</p>
+            <p id="goal-error" class="error" role="alert" hidden>Escribe qué vas a lograr en esta sesión.</p>
+          </div>
+
+          <details id="blocks" class="blocks">
+            <summary>Dividir en bloques de enfoque</summary>
+            <div class="blocks-body">
+              <p class="help">Escribe los pasos de la tarea (uno por línea). Cada paso puede ser el objetivo de un bloque.</p>
+              <div class="field">
+                <label for="steps-input">Pasos</label>
+                <textarea id="steps-input" rows="4" placeholder="Leer las 3 fuentes clave&#10;Hacer el esquema&#10;Redactar la sección 2.1"></textarea>
+              </div>
+              <div class="field inline">
+                <label for="estimate-input">Tiempo total estimado (min)</label>
+                <input id="estimate-input" type="number" min="5" max="2000" step="5" inputmode="numeric" placeholder="120">
+              </div>
+              <p id="blocks-suggestion" class="help" aria-live="polite"></p>
+              <button type="button" id="save-steps" class="btn">Guardar pasos</button>
+              <ul id="steps-list" class="steps"></ul>
+            </div>
+          </details>
+
+          <fieldset class="modes">
+            <legend>Duración del bloque</legend>
+            <div class="mode-grid" id="mode-grid"></div>
+          </fieldset>
+
+          <div class="ritual-summary" id="ritual-summary"></div>
+
+          <button type="submit" id="start-btn" class="btn primary big">Iniciar sesión de enfoque</button>
+          <p class="help center">Atajo: <kbd>Espacio</kbd> inicia o pausa · <kbd>D</kbd> aparca una distracción · <kbd>F</kbd> pantalla completa</p>
+        </form>
+
+        <aside class="card tip-of-day" aria-labelledby="tod-title">
+          <h3 id="tod-title">Consejo del día</h3>
+          <p id="tip-of-day"></p>
+        </aside>
+      </div>
+
+      <!-- Sesión en curso -->
+      <div id="session" hidden>
+        <div class="session-head">
+          <p class="phase" id="phase-label">Enfoque</p>
+          <p class="session-task" id="session-task"></p>
+          <p class="session-goal" id="session-goal"></p>
+        </div>
+
+        <div class="ring-wrap">
+          <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="ring-bg" cx="60" cy="60" r="54"></circle>
+            <circle class="ring-fg" id="ring-fg" cx="60" cy="60" r="54" pathLength="1000"></circle>
+          </svg>
+          <div class="ring-center">
+            <div class="time" id="time" role="timer" aria-label="Tiempo restante">00:00</div>
+            <div class="sub" id="time-sub"></div>
+          </div>
+        </div>
+
+        <div class="cycle" id="cycle" aria-label="Bloques del ciclo"></div>
+
+        <div class="controls" id="focus-controls">
+          <button type="button" class="btn primary" id="pause-btn">Pausar</button>
+          <button type="button" class="btn" id="finish-btn">Terminar antes</button>
+          <button type="button" class="btn ghost danger" id="abandon-btn">Abandonar</button>
+          <button type="button" class="btn" id="skip-break-btn" hidden>Terminar descanso</button>
+          <button type="button" class="btn ghost" id="fullscreen-btn" aria-label="Pantalla completa" title="Pantalla completa (F)">⛶</button>
+        </div>
+
+        <!-- Registro de distracciones -->
+        <div class="distractions card" id="distractions">
+          <div class="dist-head">
+            <button type="button" class="btn" id="dist-btn" aria-expanded="false" aria-controls="dist-form">＋ Aparcar pensamiento <kbd>D</kbd></button>
+            <span class="badge" id="dist-count" aria-live="polite">0 aparcados</span>
+          </div>
+          <form id="dist-form" class="dist-form" hidden>
+            <label for="dist-text" class="sr-only">Pensamiento o distracción</label>
+            <input id="dist-text" maxlength="200" autocomplete="off" placeholder="¿Qué te vino a la mente? Anótalo y vuelve a la tarea">
+            <div class="dist-row">
+              <div class="seg" role="radiogroup" aria-label="Tipo de distracción">
+                <label><input type="radio" name="dist-kind" value="internal" checked> Interna (mía)</label>
+                <label><input type="radio" name="dist-kind" value="external"> Externa (otros)</label>
+              </div>
+              <label for="dist-when" class="sr-only">¿Cuándo lo atiendo?</label>
+              <input id="dist-when" maxlength="60" placeholder="¿Cuándo lo atiendo? (opcional)">
+              <button type="submit" class="btn primary">Aparcar</button>
+            </div>
+            <p class="help" id="external-tip" hidden>Interrupción externa: <strong>informa</strong> que estás en un bloque, <strong>negocia</strong> un momento, <strong>agéndalo</strong> y <strong>devuelve la llamada</strong> al terminar.</p>
+          </form>
+          <ul class="dist-list" id="dist-list"></ul>
+        </div>
+
+        <div class="card break-card" id="break-card" hidden>
+          <h3>Descanso de verdad</h3>
+          <ul id="break-tips"></ul>
+        </div>
+      </div>
+
+      <!-- Resumen del día -->
+      <div class="card today" id="today-card">
+        <div class="today-stats">
+          <div><span class="big-num" id="today-min">0</span><span class="unit">min hoy</span></div>
+          <div><span class="big-num" id="today-streak">0</span><span class="unit">días de racha</span></div>
+          <div><span class="big-num" id="today-sessions">0</span><span class="unit">sesiones</span></div>
+        </div>
+        <div class="goalbar" aria-hidden="true"><span id="today-goalbar"></span></div>
+        <p class="help" id="today-goal-text"></p>
+        <button type="button" class="btn" id="shutdown-btn">Cerrar jornada</button>
+      </div>
+    </section>
+
+    <!-- ===================== RITUAL ===================== -->
+    <section id="view-ritual" class="view" hidden aria-labelledby="h-ritual">
+      <h2 id="h-ritual">Ritual previo</h2>
+      <p class="lead">Un ritual corto le dice a tu cerebro «ahora toca enfocarse». Repásalo antes de cada bloque; no bloquea el inicio, pero se guarda tu puntaje.</p>
+
+      <div class="card">
+        <div class="ritual-head">
+          <h3>Lista de verificación</h3>
+          <span class="badge" id="ritual-score">0/0</span>
+        </div>
+        <ul class="checklist" id="ritual-list"></ul>
+        <form id="ritual-add" class="inline-form">
+          <label for="ritual-new" class="sr-only">Nuevo paso del ritual</label>
+          <input id="ritual-new" maxlength="80" placeholder="Añadir un paso propio…">
+          <button class="btn" type="submit">Añadir</button>
+        </form>
+        <div class="row gap">
+          <button type="button" class="btn ghost" id="ritual-reset">Desmarcar todo</button>
+          <button type="button" class="btn ghost" id="ritual-defaults">Restaurar lista original</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Plan si-entonces</h3>
+        <p class="help">Decidir de antemano qué harás ante una distracción mejora claramente tus probabilidades de cumplir (intenciones de implementación, Gollwitzer).</p>
+        <div class="ifthen">
+          <div class="field">
+            <label for="if-input">Si me distraigo con…</label>
+            <input id="if-input" maxlength="100" placeholder="ganas de mirar el móvil">
+          </div>
+          <div class="field">
+            <label for="then-input">…entonces</label>
+            <input id="then-input" maxlength="100" placeholder="lo anoto como distracción y sigo">
+          </div>
+        </div>
+      </div>
+
+      <div class="card breath">
+        <h3>Respiración de 1 minuto</h3>
+        <p class="help">Inhala 4 s · exhala 4 s. Baja las pulsaciones y marca la transición.</p>
+        <div class="breath-circle" id="breath-circle" aria-hidden="true"></div>
+        <p class="breath-text" id="breath-text" aria-live="polite">Listo cuando quieras</p>
+        <button type="button" class="btn" id="breath-btn">Empezar respiración</button>
+      </div>
+
+      <button type="button" class="btn primary big" id="ritual-go">Ir a enfocar →</button>
+    </section>
+
+    <!-- ===================== HISTORIAL ===================== -->
+    <section id="view-history" class="view" hidden aria-labelledby="h-history">
+      <h2 id="h-history">Historial y rachas</h2>
+
+      <div class="stat-grid" id="stat-grid"></div>
+
+      <div class="history-cols">
+        <div class="card">
+          <h3>Últimas 12 semanas</h3>
+          <div class="heatmap-wrap">
+            <div class="heatmap" id="heatmap" role="img" aria-label="Mapa de calor de minutos de enfoque"></div>
+          </div>
+          <div class="legend"><span>Menos</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>Más</span></div>
+        </div>
+        <div class="card">
+          <h3>Minutos por día (14 días)</h3>
+          <div id="bars" class="bars"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row between wrap">
+          <h3>Sesiones</h3>
+          <div class="field inline">
+            <label for="filter-task">Filtrar</label>
+            <select id="filter-task"><option value="">Todas las tareas</option></select>
+          </div>
+        </div>
+        <ul class="session-list" id="session-list"></ul>
+        <button type="button" class="btn ghost" id="more-sessions" hidden>Mostrar más</button>
+      </div>
+
+      <div class="card">
+        <h3>Exportar e importar</h3>
+        <p class="help">Tus datos viven solo en este navegador. Exporta un respaldo de vez en cuando.</p>
+        <div class="row gap wrap">
+          <button type="button" class="btn" id="export-json">Exportar JSON (respaldo)</button>
+          <button type="button" class="btn" id="export-csv">Exportar CSV (hoja de cálculo)</button>
+          <input type="file" id="import-file" accept=".json,application/json" class="sr-only file-input">
+          <label class="btn" for="import-file">Importar JSON…</label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== CONSEJOS ===================== -->
+    <section id="view-tips" class="view" hidden aria-labelledby="h-tips">
+      <h2 id="h-tips">Consejos de enfoque</h2>
+      <p class="lead">Lo esencial de la investigación sobre trabajo profundo, flujo y distracciones, convertido en acciones.</p>
+      <div class="tips" id="tips"></div>
+    </section>
+
+    <!-- ===================== AJUSTES ===================== -->
+    <section id="view-settings" class="view" hidden aria-labelledby="h-settings">
+      <h2 id="h-settings">Ajustes</h2>
+      <form id="settings-form" class="card settings">
+        <div class="field">
+          <label for="set-name">Tu nombre</label>
+          <input id="set-name" maxlength="40">
+        </div>
+        <div class="field">
+          <label for="set-theme">Tema</label>
+          <select id="set-theme">
+            <option value="system">Según el sistema</option>
+            <option value="light">Claro</option>
+            <option value="dark">Oscuro</option>
+          </select>
+        </div>
+
+        <fieldset>
+          <legend>Duraciones (minutos)</legend>
+          <div class="dur-grid">
+            <span></span><span class="th">Enfoque</span><span class="th">Descanso</span>
+            <span class="th-row">Pomodoro</span>
+            <input id="d-p25-focus" type="number" min="1" max="180" aria-label="Pomodoro: enfoque">
+            <input id="d-p25-brk" type="number" min="1" max="60" aria-label="Pomodoro: descanso">
+            <span class="th-row">Profundo</span>
+            <input id="d-p50-focus" type="number" min="1" max="180" aria-label="Profundo: enfoque">
+            <input id="d-p50-brk" type="number" min="1" max="60" aria-label="Profundo: descanso">
+            <span class="th-row">Ultradiano</span>
+            <input id="d-p90-focus" type="number" min="1" max="180" aria-label="Ultradiano: enfoque">
+            <input id="d-p90-brk" type="number" min="1" max="60" aria-label="Ultradiano: descanso">
+            <span class="th-row">Personal</span>
+            <input id="d-custom-focus" type="number" min="1" max="180" aria-label="Personal: enfoque">
+            <input id="d-custom-brk" type="number" min="1" max="60" aria-label="Personal: descanso">
+          </div>
+          <div class="row gap wrap">
+            <div class="field inline"><label for="d-p25-long">Descanso largo Pomodoro</label><input id="d-p25-long" type="number" min="1" max="60"></div>
+            <div class="field inline"><label for="d-p25-every">cada (bloques)</label><input id="d-p25-every" type="number" min="2" max="8"></div>
+          </div>
+        </fieldset>
+
+        <fieldset>
+          <legend>Avisos</legend>
+          <label class="check"><input type="checkbox" id="set-sound"> Sonido al terminar</label>
+          <div class="field inline">
+            <label for="set-volume">Volumen</label>
+            <input id="set-volume" type="range" min="0" max="1" step="0.05">
+            <button type="button" class="btn ghost" id="test-sound">Probar</button>
+          </div>
+          <label class="check"><input type="checkbox" id="set-notif"> Notificación del sistema</label>
+          <p class="help" id="notif-help"></p>
+          <label class="check"><input type="checkbox" id="set-autobreak"> Iniciar el descanso automáticamente</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Metas</legend>
+          <div class="field inline"><label for="set-goal">Meta diaria de enfoque (min)</label><input id="set-goal" type="number" min="10" max="720" step="10"></div>
+          <div class="field inline"><label for="set-warn">Avisar a partir de (min)</label><input id="set-warn" type="number" min="30" max="900" step="10"></div>
+          <p class="help">Más de ~4 h diarias de trabajo realmente intenso suele rendir poco (Ericsson).</p>
+        </fieldset>
+        <p class="help" id="settings-saved" aria-live="polite"></p>
+      </form>
+
+      <div class="card danger-zone">
+        <h3>Zona de peligro</h3>
+        <p class="help">Borra todas las sesiones, tareas y ajustes de este navegador. Exporta antes un respaldo.</p>
+        <button type="button" class="btn danger" id="wipe-btn">Borrar todos los datos</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================== DIÁLOGOS ===================== -->
+  <dialog id="dlg-review" aria-labelledby="review-title">
+    <form method="dialog" id="review-form">
+      <h2 id="review-title">Cierre de la sesión</h2>
+      <p class="help" id="review-summary"></p>
+
+      <fieldset>
+        <legend>¿Lograste el objetivo?</legend>
+        <p class="review-goal" id="review-goal"></p>
+        <div class="seg">
+          <label><input type="radio" name="goalMet" value="yes" checked> Sí</label>
+          <label><input type="radio" name="goalMet" value="partial"> En parte</label>
+          <label><input type="radio" name="goalMet" value="no"> No</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Nivel de enfoque</legend>
+        <div class="seg">
+          <label><input type="radio" name="focusRating" value="1"> 1</label>
+          <label><input type="radio" name="focusRating" value="2"> 2</label>
+          <label><input type="radio" name="focusRating" value="3" checked> 3</label>
+          <label><input type="radio" name="focusRating" value="4"> 4</label>
+          <label><input type="radio" name="focusRating" value="5"> 5</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Dificultad frente a tu habilidad</legend>
+        <div class="seg">
+          <label><input type="radio" name="difficulty" value="easy"> Muy fácil</label>
+          <label><input type="radio" name="difficulty" value="right" checked> Justa</label>
+          <label><input type="radio" name="difficulty" value="hard"> Muy difícil</label>
+        </div>
+        <p class="help">El flujo aparece cuando el reto está a la altura de tu habilidad. Si fue muy fácil, sube el reto; si fue muy difícil, divide más la tarea.</p>
+      </fieldset>
+
+      <div class="field">
+        <label for="next-step">¿Dónde lo dejas? Próximo paso concreto</label>
+        <textarea id="next-step" rows="2" maxlength="240" placeholder="Ej.: retomar en el párrafo 3, falta el ejemplo de la encuesta"></textarea>
+        <p class="help">Anotar el próximo paso reduce el «residuo de atención» al cambiar de tarea (Leroy).</p>
+      </div>
+
+      <div id="review-dist" hidden>
+        <h3>Pensamientos aparcados</h3>
+        <ul class="review-dist" id="review-dist-list"></ul>
+      </div>
+
+      <div class="dlg-actions">
+        <button class="btn" value="nobreak" id="review-nobreak">Guardar sin descanso</button>
+        <button class="btn primary" value="break" id="review-break">Guardar y descansar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-shutdown" aria-labelledby="shutdown-title">
+    <form method="dialog" id="shutdown-form">
+      <h2 id="shutdown-title">Ritual de cierre de jornada</h2>
+      <div id="shutdown-summary"></div>
+      <div id="shutdown-pending"></div>
+      <div class="field">
+        <label for="tomorrow-note">Primer paso de mañana</label>
+        <textarea id="tomorrow-note" rows="2" maxlength="240" placeholder="Mañana empiezo por…"></textarea>
+      </div>
+      <p class="help">Cerrar la jornada de forma explícita permite que la mente descanse de verdad (Newport).</p>
+      <div class="dlg-actions">
+        <button class="btn" value="cancel">Cancelar</button>
+        <button class="btn primary" value="ok">Cierre completo</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title">¿Seguro?</h2>
+      <p id="confirm-text"></p>
+      <div class="dlg-actions" id="confirm-actions"></div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="sr-only" id="announcer" aria-live="polite"></div>
+</body>
+</html>
